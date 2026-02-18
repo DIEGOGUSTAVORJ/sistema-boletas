@@ -12,32 +12,39 @@ let passwordEdicion = null;
 let materiasData = {};
 
 function showScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.screen').forEach(screen => {
+        screen.classList.remove('active');
+    });
     document.getElementById(screenId).classList.add('active');
 }
 
-function showAlert(id, msg, type) {
-    document.getElementById(id).innerHTML = \`<div class="alert alert-\${type}">\${msg}</div>\`;
-    setTimeout(() => document.getElementById(id).innerHTML = '', 4000);
+function showAlert(containerId, message, type) {
+    const container = document.getElementById(containerId);
+    container.innerHTML = '<div class="alert alert-' + type + '">' + message + '</div>';
+    setTimeout(function() {
+        container.innerHTML = '';
+    }, 4000);
 }
 
-async function apiRequest(endpoint, data = {}) {
+async function apiRequest(endpoint, data) {
+    if (!data) data = {};
     try {
-        const res = await fetch(\`/.netlify/functions/\${endpoint}\`, {
+        const response = await fetch('/.netlify/functions/' + endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
         });
-        return await res.json();
-    } catch (e) {
+        return await response.json();
+    } catch (error) {
+        console.error('Error:', error);
         return { success: false, message: 'Error de conexión' };
     }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-    const data = localStorage.getItem('currentUser');
-    if (data) {
-        currentUser = JSON.parse(data);
+window.addEventListener('DOMContentLoaded', function() {
+    const userData = localStorage.getItem('currentUser');
+    if (userData) {
+        currentUser = JSON.parse(userData);
         loadUserData();
     } else {
         showScreen('loginScreen');
@@ -46,48 +53,75 @@ window.addEventListener('DOMContentLoaded', () => {
 
 document.getElementById('registerForm').addEventListener('submit', async function(e) {
     e.preventDefault();
-    const nombre = document.getElementById('nombreCompleto').value.trim();
-    const cred = document.getElementById('credencial').value.trim();
-    const esp = document.getElementById('especialidad').value;
-    const pass = document.getElementById('password').value;
-    const conf = document.getElementById('confirmPassword').value;
     
-    if (!esp) return showAlert('registerAlert', 'Selecciona especialidad', 'error');
-    if (pass !== conf) return showAlert('registerAlert', 'Contraseñas no coinciden', 'error');
-    
-    const r = await apiRequest('register', { nombre_completo: nombre, credencial: cred, especialidad: esp, password: pass });
-    if (r.success) {
-        showAlert('registerAlert', 'Registro exitoso!', 'success');
-        setTimeout(() => { this.reset(); showScreen('loginScreen'); }, 1500);
+    const nombreCompleto = document.getElementById('nombreCompleto').value.trim();
+    const credencial = document.getElementById('credencial').value.trim();
+    const especialidad = document.getElementById('especialidad').value;
+    const password = document.getElementById('password').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+
+    if (!especialidad) {
+        showAlert('registerAlert', 'Por favor selecciona una especialidad', 'error');
+        return;
+    }
+
+    if (password !== confirmPassword) {
+        showAlert('registerAlert', 'Las contraseñas no coinciden', 'error');
+        return;
+    }
+
+    const result = await apiRequest('register', {
+        nombre_completo: nombreCompleto,
+        credencial: credencial,
+        especialidad: especialidad,
+        password: password
+    });
+
+    if (result.success) {
+        showAlert('registerAlert', '¡Registro exitoso! Redirigiendo...', 'success');
+        setTimeout(function() {
+            document.getElementById('registerForm').reset();
+            showScreen('loginScreen');
+        }, 1500);
     } else {
-        showAlert('registerAlert', r.message, 'error');
+        showAlert('registerAlert', result.message, 'error');
     }
 });
 
 document.getElementById('loginForm').addEventListener('submit', async function(e) {
     e.preventDefault();
-    const cred = document.getElementById('loginCredencial').value.trim();
-    const pass = document.getElementById('loginPassword').value;
-    const r = await apiRequest('login', { credencial: cred, password: pass });
-    if (r.success) {
-        currentUser = r.data;
+    
+    const credencial = document.getElementById('loginCredencial').value.trim();
+    const password = document.getElementById('loginPassword').value;
+
+    const result = await apiRequest('login', {
+        credencial: credencial,
+        password: password
+    });
+
+    if (result.success) {
+        currentUser = result.data;
         localStorage.setItem('currentUser', JSON.stringify(currentUser));
-        this.reset();
+        document.getElementById('loginForm').reset();
         await loadUserData();
     } else {
-        showAlert('loginAlert', r.message, 'error');
+        showAlert('loginAlert', result.message, 'error');
     }
 });
 
 async function loadUserData() {
     showScreen('loadingScreen');
-    const r = await apiRequest('get-user-data', { usuario_id: currentUser.id });
-    if (r.success) {
-        materiasData = r.data.materias;
+    
+    const result = await apiRequest('get-user-data', {
+        usuario_id: currentUser.id
+    });
+    
+    if (result.success) {
+        materiasData = result.data.materias;
         loadDashboard();
         showScreen('dashboardScreen');
     } else {
-        showAlert('loginAlert', 'Error al cargar', 'error');
+        showAlert('loginAlert', 'Error al cargar datos', 'error');
         localStorage.removeItem('currentUser');
         currentUser = null;
         showScreen('loginScreen');
@@ -96,129 +130,238 @@ async function loadUserData() {
 
 function loadDashboard() {
     if (!currentUser) return;
+
     document.getElementById('userName').textContent = currentUser.nombre_completo;
-    document.getElementById('userEspecialidad').textContent = currentUser.especialidad === 'computacion' ? 'Computación' : 'Inglés';
+    document.getElementById('userEspecialidad').textContent = 
+        currentUser.especialidad === 'computacion' ? 'Computación' : 'Inglés';
     document.getElementById('userCredencial').textContent = currentUser.credencial;
     document.getElementById('editModeIndicator').style.display = modoEdicion ? 'block' : 'none';
-    
-    const cont = document.getElementById('materiasContainer');
-    cont.innerHTML = '';
-    
-    for (const [sk, mats] of Object.entries(materiasData)) {
-        if (!SECCIONES_INFO[sk]) continue;
-        const si = SECCIONES_INFO[sk];
-        const div = document.createElement('div');
-        div.className = \`seccion-materias seccion-\${si.color}\`;
-        const cnt = mats.length;
-        const comp = mats.filter(m => m.calificacion && m.boletaImage).length;
+
+    const materiasContainer = document.getElementById('materiasContainer');
+    materiasContainer.innerHTML = '';
+
+    for (const seccionKey in materiasData) {
+        if (!SECCIONES_INFO[seccionKey]) continue;
         
-        div.innerHTML = \`<div class="seccion-header"><h3>\${si.nombre}</h3>\${cnt > 0 ? \`<div class="seccion-badge">\${comp}/\${cnt}</div>\` : ''}</div>\`;
-        
-        if (cnt === 0) {
-            div.innerHTML += '<div class="seccion-vacia">📚 Próximamente</div>';
+        const seccionInfo = SECCIONES_INFO[seccionKey];
+        const materias = materiasData[seccionKey];
+        const seccionDiv = document.createElement('div');
+        seccionDiv.className = 'seccion-materias seccion-' + seccionInfo.color;
+
+        const materiasCount = materias.length;
+        const completadas = materias.filter(function(m) {
+            return m.calificacion !== null && m.boletaImage !== null;
+        }).length;
+
+        let headerHTML = '<div class="seccion-header">';
+        headerHTML += '<h3>' + seccionInfo.nombre + '</h3>';
+        if (materiasCount > 0) {
+            headerHTML += '<div class="seccion-badge">' + completadas + '/' + materiasCount + ' completadas</div>';
+        }
+        headerHTML += '</div>';
+        seccionDiv.innerHTML = headerHTML;
+
+        if (materiasCount === 0) {
+            seccionDiv.innerHTML += '<div class="seccion-vacia">📚 Esta sección estará disponible próximamente</div>';
         } else {
-            mats.forEach(m => {
-                const bloq = m.bloqueado && !modoEdicion;
-                const dis = bloq ? 'disabled' : '';
-                const pe = bloq ? 'pointer-events:none;opacity:0.6;' : '';
-                let clase = '', extra = '';
-                if (m.calificacion) {
-                    if (m.calificacion >= 7) { clase = 'calificacion-aprobada'; extra = ' ✅'; }
-                    else { clase = 'calificacion-reprobada'; extra = ' ❌'; }
+            materias.forEach(function(materia) {
+                const estaBloqueado = materia.bloqueado && !modoEdicion;
+                const disabledAttr = estaBloqueado ? 'disabled' : '';
+                const pointerEvents = estaBloqueado ? 'pointer-events: none; opacity: 0.6;' : '';
+                
+                let claseCalificacion = '';
+                let labelExtra = '';
+                if (materia.calificacion !== null) {
+                    if (materia.calificacion >= 7) {
+                        claseCalificacion = 'calificacion-aprobada';
+                        labelExtra = ' (Aprobado ✅)';
+                    } else {
+                        claseCalificacion = 'calificacion-reprobada';
+                        labelExtra = ' (Reprobado ❌)';
+                    }
                 }
+                
                 const card = document.createElement('div');
                 card.className = 'materia-card';
-                card.innerHTML = \`
-                    <h3>\${m.nombre} \${bloq ? '🔒' : (modoEdicion && m.bloqueado ? '🔓' : '')}</h3>
-                    <div class="form-group">
-                        <label>Calificación\${extra}</label>
-                        <input type="number" min="0" max="10" step="0.1" value="\${m.calificacion||''}" 
-                               class="\${clase}" \${dis} onchange="updateCalificacion('\${m.id}',this.value)">
-                    </div>
-                    <div class="form-group">
-                        <label>Boleta</label>
-                        <div class="file-upload \${m.boletaImage?'has-file':''}" style="\${pe}" 
-                             onclick="\${bloq?'':\`document.getElementById('f\${m.id}').click()\`}">
-                            <div class="upload-icon">\${m.boletaImage?'✅':'📤'}</div>
-                            <p>\${m.boletaImage?(bloq?'Guardada 🔒':'Click para cambiar'):'Subir boleta'}</p>
-                            \${m.boletaImage?\`<img src="\${m.boletaImage}" class="preview-image">\`:''}
-                        </div>
-                        <input type="file" id="f\${m.id}" accept="image/*" \${dis} onchange="uploadBoleta('\${m.id}',this)">
-                    </div>
-                \`;
-                div.appendChild(card);
+                
+                let cardHTML = '<h3>' + materia.nombre;
+                if (estaBloqueado) cardHTML += ' 🔒';
+                else if (modoEdicion && materia.bloqueado) cardHTML += ' 🔓';
+                cardHTML += '</h3>';
+                
+                cardHTML += '<div class="form-group">';
+                cardHTML += '<label>Calificación' + labelExtra + '</label>';
+                cardHTML += '<input type="number" min="0" max="10" step="0.1" ';
+                cardHTML += 'value="' + (materia.calificacion || '') + '" ';
+                cardHTML += 'placeholder="0.0 - 10.0" ';
+                cardHTML += 'class="' + claseCalificacion + '" ';
+                cardHTML += disabledAttr + ' ';
+                cardHTML += 'onchange="updateCalificacion(\'' + materia.id + '\', this.value)">';
+                cardHTML += '</div>';
+                
+                cardHTML += '<div class="form-group">';
+                cardHTML += '<label>Foto de Boleta</label>';
+                cardHTML += '<div class="file-upload ' + (materia.boletaImage ? 'has-file' : '') + '" ';
+                cardHTML += 'style="' + pointerEvents + '" ';
+                if (!estaBloqueado) {
+                    cardHTML += 'onclick="document.getElementById(\'file-' + materia.id + '\').click()"';
+                }
+                cardHTML += '>';
+                cardHTML += '<div class="upload-icon">' + (materia.boletaImage ? '✅' : '📤') + '</div>';
+                cardHTML += '<p>';
+                if (materia.boletaImage) {
+                    cardHTML += estaBloqueado ? 'Boleta guardada 🔒' : 'Boleta cargada - Click para cambiar';
+                } else {
+                    cardHTML += 'Haz clic para subir la boleta';
+                }
+                cardHTML += '</p>';
+                if (materia.boletaImage) {
+                    cardHTML += '<img src="' + materia.boletaImage + '" class="preview-image">';
+                }
+                cardHTML += '</div>';
+                cardHTML += '<input type="file" id="file-' + materia.id + '" accept="image/*" ';
+                cardHTML += disabledAttr + ' ';
+                cardHTML += 'onchange="uploadBoleta(\'' + materia.id + '\', this)">';
+                cardHTML += '</div>';
+                
+                card.innerHTML = cardHTML;
+                seccionDiv.appendChild(card);
             });
         }
-        cont.appendChild(div);
+
+        materiasContainer.appendChild(seccionDiv);
     }
+
     updateStats();
 }
 
-async function updateCalificacion(id, val) {
-    if (val < 0 || val > 10) { alert('0-10'); await loadUserData(); return; }
-    const r = await apiRequest('update-calificacion', { 
-        materia_id: id, calificacion: val ? parseFloat(val) : null, 
-        modo_edicion: modoEdicion, password_edicion: passwordEdicion 
+async function updateCalificacion(materiaId, value) {
+    if (value && (value < 0 || value > 10)) {
+        alert('La calificación debe estar entre 0 y 10');
+        await loadUserData();
+        return;
+    }
+
+    const calificacion = value ? parseFloat(value) : null;
+    
+    const result = await apiRequest('update-calificacion', {
+        materia_id: materiaId,
+        calificacion: calificacion,
+        modo_edicion: modoEdicion,
+        password_edicion: passwordEdicion
     });
-    r.success ? await loadUserData() : (alert(r.message), await loadUserData());
+
+    if (result.success) {
+        await loadUserData();
+    } else {
+        alert(result.message);
+        await loadUserData();
+    }
 }
 
-async function uploadBoleta(id, inp) {
-    const f = inp.files[0];
-    if (!f) return;
-    if (!f.type.startsWith('image/')) { alert('Solo imágenes'); inp.value = ''; return; }
-    const r = new FileReader();
-    r.onload = async (e) => {
-        const res = await apiRequest('upload-boleta', { 
-            materia_id: id, boleta_image: e.target.result, 
-            modo_edicion: modoEdicion, password_edicion: passwordEdicion 
+async function uploadBoleta(materiaId, input) {
+    const file = input.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        alert('Por favor selecciona una imagen válida');
+        input.value = '';
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+        const result = await apiRequest('upload-boleta', {
+            materia_id: materiaId,
+            boleta_image: e.target.result,
+            modo_edicion: modoEdicion,
+            password_edicion: passwordEdicion
         });
-        res.success ? await loadUserData() : (alert(res.message), inp.value = '');
+
+        if (result.success) {
+            await loadUserData();
+        } else {
+            alert(result.message);
+            input.value = '';
+        }
     };
-    r.readAsDataURL(f);
+    reader.readAsDataURL(file);
 }
 
 function updateStats() {
-    let tot = 0, comp = 0, cals = [];
-    for (const ms of Object.values(materiasData)) {
-        tot += ms.length;
-        ms.forEach(m => {
-            if (m.calificacion && m.boletaImage) comp++;
-            if (m.calificacion) cals.push(parseFloat(m.calificacion));
+    let totalMaterias = 0;
+    let completadas = 0;
+    let calificaciones = [];
+
+    for (const seccion in materiasData) {
+        const materias = materiasData[seccion];
+        totalMaterias += materias.length;
+        
+        materias.forEach(function(m) {
+            if (m.calificacion !== null && m.boletaImage !== null) {
+                completadas++;
+            }
+            if (m.calificacion !== null) {
+                calificaciones.push(parseFloat(m.calificacion));
+            }
         });
     }
-    const prom = cals.length ? (cals.reduce((a,b) => a+b, 0) / cals.length).toFixed(1) : '0.0';
-    const prog = tot ? (comp / tot) * 100 : 0;
-    document.getElementById('materiasCompletadas').textContent = \`\${comp}/\${tot}\`;
-    document.getElementById('promedio').textContent = prom;
-    document.getElementById('progressFill').style.width = \`\${prog}%\`;
+
+    const promedio = calificaciones.length > 0
+        ? (calificaciones.reduce(function(a, b) { return a + b; }, 0) / calificaciones.length).toFixed(1)
+        : '0.0';
+
+    const progreso = totalMaterias > 0 ? (completadas / totalMaterias) * 100 : 0;
+
+    document.getElementById('materiasCompletadas').textContent = completadas + '/' + totalMaterias;
+    document.getElementById('promedio').textContent = promedio;
+    document.getElementById('progressFill').style.width = progreso + '%';
 }
 
 function toggleEditMode() {
     if (!modoEdicion) {
-        const p = prompt('Contraseña:');
-        if (!p) return;
-        if (p === '1C0T0LUC41') {
-            modoEdicion = true; passwordEdicion = p;
-            alert('✅ Modo edición ON'); loadDashboard();
-        } else alert('❌ Incorrecta');
+        const password = prompt('Ingresa la contraseña de edición:');
+        if (!password) return;
+        
+        if (password === '1C0T0LUC41') {
+            modoEdicion = true;
+            passwordEdicion = password;
+            alert('✅ Modo edición activado. Ahora puedes modificar las materias bloqueadas.');
+            loadDashboard();
+        } else {
+            alert('❌ Contraseña incorrecta');
+        }
     } else {
-        modoEdicion = false; passwordEdicion = null;
-        alert('🔒 Modo edición OFF'); loadDashboard();
+        modoEdicion = false;
+        passwordEdicion = null;
+        alert('🔒 Modo edición desactivado');
+        loadDashboard();
     }
 }
 
 function imprimirBoletas() {
-    let hay = false;
-    for (const ms of Object.values(materiasData)) {
-        if (ms.some(m => m.boletaImage)) { hay = true; break; }
+    let hayBoletas = false;
+    for (const seccion in materiasData) {
+        const materias = materiasData[seccion];
+        if (materias.some(function(m) { return m.boletaImage !== null; })) {
+            hayBoletas = true;
+            break;
+        }
     }
-    if (!hay) return alert('No hay boletas');
+
+    if (!hayBoletas) {
+        alert('No hay boletas cargadas para imprimir');
+        return;
+    }
+
     window.print();
 }
 
 function logout() {
     localStorage.removeItem('currentUser');
-    currentUser = null; modoEdicion = false; passwordEdicion = null; materiasData = {};
+    currentUser = null;
+    modoEdicion = false;
+    passwordEdicion = null;
+    materiasData = {};
     showScreen('loginScreen');
 }
